@@ -23,6 +23,9 @@ namespace bloop::ast {
 
 		}
 		void EmitByteCode(TBCBuilder& builder, bool want_value) override {
+			if (m_oArguments.size() >= bloop::INVALID_SLOT)
+				throw exception::ByteCodeError(bloop::fmt::format(BLOOPTEXT("function call has more than {} arguments"), bloop::INVALID_SLOT - 1u), m_oApproximatePosition);
+
 			for (auto& arg : m_oArguments)
 				arg->EmitByteCode(builder, true); // load args
 

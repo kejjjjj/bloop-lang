@@ -37,17 +37,27 @@ std::vector<UniqueExpression> CExpressionChain::ToList() {
 }
 UniqueExpression CExpressionChain::ToMerged()
 {
-	if (!m_pNext)
-		return std::move(m_pExpression);
+	std::vector<UniqueExpression> items;
+	for (auto* node = this; node; node = node->m_pNext.get())
+		items.emplace_back(std::move(node->m_pExpression));
 
-	auto root = MakeBinary(bloop::EPunctuation::p_comma, m_pExpression->m_oApproximatePosition);
-	root->left = std::move(m_pExpression);
-	root->right = m_pNext->ToMerged();
-	return root;
+	if (items.empty())
+		return nullptr;
+
+	auto result = std::move(items.back());
+	for (std::size_t i = items.size() - 1u; i > 0u; --i) {
+		auto& left = items[i - 1u];
+		auto root = MakeBinary(bloop::EPunctuation::p_comma, left->m_oApproximatePosition);
+		root->left = std::move(left);
+		root->right = std::move(result);
+		result = std::move(root);
+	}
+	return result;
 }
 CParserExpression::CParserExpression(const CParserContext& ctx) 
 	: CParserSingle(ctx.m_iterPos, ctx.m_iterEnd), m_oCtx(ctx) {
-	assert(!IsEndOfBuffer());
+	if (IsEndOfBuffer())
+		throw exception::ParserError(BLOOPTEXT("unexpected end of file"), GetIteratorSafe()->GetCodePosition());
 	m_oDeclPos = GetIteratorSafe()->GetCodePosition();
 }
 CParserExpression::~CParserExpression() = default;
@@ -147,7 +157,8 @@ std::vector<UniqueExpression> CParserExpression::ToList() {
 	return m_pEvaluatedExpressions->ToList();
 }
 bool CParserExpression::EndOfExpression(const std::optional<PairMatcher>& eoe) const noexcept {
-	assert(!IsEndOfBuffer());
+	if (IsEndOfBuffer())
+		return false;
 
 	if (!eoe)
 		return (*m_iterPos)->IsOperator(EPunctuation::p_semicolon);

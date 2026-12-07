@@ -161,7 +161,7 @@ bloop::BloopString Value::TypeToString() const {
 	case VT::t_object:
 		return obj->TypeToString();
 	default:
-		throw exception::VMError(bloop::fmt::format(BLOOPTEXT("type \"{}\" is not convertible to a string"), TypeToString()));
+		return BLOOPTEXT("<unknown>");
 	}
 }
 

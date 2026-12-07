@@ -71,7 +71,12 @@ namespace {
 		out += '"';
 	}
 
-	void Write(std::string& out, const HostValue& value, bool topLevel) {
+	void Write(std::string& out, const HostValue& value, bool topLevel, std::size_t depth = 0u) {
+		constexpr std::size_t MAX_WRITE_DEPTH = 64u;
+		if (depth >= MAX_WRITE_DEPTH) {
+			out += "...";
+			return;
+		}
 		if (value.IsString()) {
 			if (topLevel)
 				out += value.AsString();
@@ -93,7 +98,7 @@ namespace {
 			for (std::size_t i = 0; i < value.AsArray().size(); i++) {
 				if (i)
 					out += ", ";
-				Write(out, value.AsArray()[i], false);
+				Write(out, value.AsArray()[i], false, depth + 1u);
 			}
 			out += ']';
 		} else if (value.IsObject()) {
@@ -103,7 +108,7 @@ namespace {
 					out += ", ";
 				Quote(out, value.AsObject()[i].first);
 				out += ": ";
-				Write(out, value.AsObject()[i].second, false);
+				Write(out, value.AsObject()[i].second, false, depth + 1u);
 			}
 			out += '}';
 		} else if (value.IsHandle()) {
@@ -126,8 +131,12 @@ std::string HostValue::ToString() const {
 
 namespace {
 	constexpr std::size_t MAX_CONVERSION_DEPTH = 512u;
+	constexpr std::size_t MAX_CONVERSION_NODES = 65536u;
 
-	HostValue ToHost(const Value& value, std::vector<const Object*>& path) {
+	HostValue ToHost(const Value& value, std::vector<const Object*>& path, std::size_t& visited) {
+		if (++visited > MAX_CONVERSION_NODES)
+			return HostValue(HostValue::Opaque{ BLOOPTEXT("limit") });
+
 		switch (value.type) {
 		case Value::Type::t_undefined: return {};
 		case Value::Type::t_bool:      return HostValue(static_cast<bool>(value.b));
@@ -158,7 +167,7 @@ namespace {
 			HostValue::Array array;
 			array.reserve(static_cast<std::size_t>(obj->array.count));
 			for (bloop::BloopInt i = 0; i < obj->array.count; i++)
-				array.push_back(ToHost(obj->array.values[i], path));
+				array.push_back(ToHost(obj->array.values[i], path, visited));
 			result = HostValue(std::move(array));
 		} else {
 			HostValue::Object object;
@@ -166,7 +175,7 @@ namespace {
 				const auto& entry = obj->object.entries[slot];
 				// (a handle as a key: its text, "door#3": the host's objects have string keys)
 				object.emplace_back(entry.key.IsString() ? std::string(entry.key.obj->string.data, static_cast<std::size_t>(entry.key.obj->string.len))
-					: entry.key.ValueToString(), ToHost(entry.value, path));
+					: entry.key.ValueToString(), ToHost(entry.value, path, visited));
 			}
 			result = HostValue(std::move(object));
 		}
@@ -223,7 +232,8 @@ namespace {
 
 HostValue bloop::ToHostValue(const Value& value) {
 	std::vector<const Object*> path;
-	return ToHost(value, path);
+	std::size_t visited = 0u;
+	return ToHost(value, path, visited);
 }
 
 Value bloop::FromHostValue(bloop::vm::VM& vm, const HostValue& value) {
@@ -286,8 +296,11 @@ void bloop::AddEventFunctions(bloop::standard::NativeDef& module) {
 	if (!object || !*object)
 		throw std::invalid_argument("AddEventFunctions: the module has to be an object");
 
-	(*object)->m_oFields.emplace_back(BLOOPTEXT("on"), Bind<&On>());
-	(*object)->m_oFields.emplace_back(BLOOPTEXT("off"), Bind<&Off>());
+	// copy-on-write so any existing VM holding pointers into the original NativeObject's fields is unaffected
+	auto copy = std::make_shared<NativeObject>(**object);
+	copy->m_oFields.emplace_back(BLOOPTEXT("on"), Bind<&On>());
+	copy->m_oFields.emplace_back(BLOOPTEXT("off"), Bind<&Off>());
+	*object = std::move(copy);
 }
 
 Function Function::Keep(bloop::vm::VM& vm, const Value& callable) {

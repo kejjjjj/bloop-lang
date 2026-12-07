@@ -45,10 +45,13 @@ void VM::Throw(Value value) {
             const auto catch_slot = frame->m_uBase + top.m_uCatchVar;
             assert(catch_slot >= frame->m_uBase && "Catch slot below frame base");
 
-            if (m_oStack.empty()) {
+            if (frame->m_eChunkType == CallFrame::ChunkType::ct_chunk) {
+                if (catch_slot >= m_oGlobals.size())
+                    ThrowError(BLOOPTEXT("catch variable global slot out of bounds"));
                 m_oGlobals[catch_slot] = value;
             } else {
-                assert(catch_slot < m_oStack.size() && "Catch variable slot is out of bounds after resize");
+                if (catch_slot >= m_oStack.size())
+                    ThrowError(BLOOPTEXT("catch variable stack slot out of bounds"));
                 m_oStack[catch_slot] = value;
             }
 

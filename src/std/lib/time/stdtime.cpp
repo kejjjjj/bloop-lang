@@ -27,7 +27,8 @@ namespace {
 
 	// blocks the thread for `seconds` (only with Environment::m_bSleep: in a game it would freeze the frame)
 	void Sleep(bloop::BloopDouble seconds) {
-		if (!std::isfinite(seconds) || seconds < 0.0)
+		constexpr bloop::BloopDouble MAX_SLEEP_SECONDS = 1e9;
+		if (!std::isfinite(seconds) || seconds < 0.0 || seconds > MAX_SLEEP_SECONDS)
 			Fail(BLOOPTEXT("std.time.sleep: the time must be a number of seconds that isn't negative"));
 
 		std::this_thread::sleep_for(std::chrono::duration<bloop::BloopDouble>(seconds));

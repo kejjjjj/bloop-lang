@@ -88,6 +88,9 @@ std::unique_ptr<IOperand> CParserOperand::ParseObject() {
 		pos = GetIteratorSafe()->GetCodePosition();
 	}
 
+	if (IsEndOfBuffer() || !GetIteratorSafe()->IsOperator(bloop::EPunctuation::p_curlybracket_close))
+		throw exception::ParserError(BLOOPTEXT("expected '}' to close object literal"), pos);
+
 	Advance(1); //skip }
 
 	return obj;

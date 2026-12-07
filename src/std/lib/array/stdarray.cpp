@@ -388,14 +388,23 @@ namespace {
 	}
 
 	// the values converted to strings, separated by `separator` (default ",")
-	bloop::BloopString Join(ArrayArg arr, std::optional<StringArg> separator) {
+	bloop::BloopString Join(VM& vm, ArrayArg arr, std::optional<StringArg> separator) {
 		const bloop::BloopString sep = separator ? separator->Str() : bloop::BloopString(BLOOPTEXT(","));
+		constexpr std::size_t DEFAULT_MAX_JOIN_BYTES = 64u * 1024u * 1024u;
+		const auto limit = vm.GetLimits().m_uHeapBytes;
+		const auto maxBytes = limit ? std::min<std::size_t>(limit, DEFAULT_MAX_JOIN_BYTES) : DEFAULT_MAX_JOIN_BYTES;
 
 		bloop::BloopString result;
 		for (bloop::BloopInt i = 0; i < arr.Count(); i++) {
-			if (i)
+			if (i) {
+				if (sep.size() > maxBytes - result.size())
+					Fail(BLOOPTEXT("std.array.join: the result is too long"));
 				result += sep;
-			result += arr[i].ValueToString();
+			}
+			const auto piece = arr[i].ValueToString();
+			if (piece.size() > maxBytes - result.size())
+				Fail(BLOOPTEXT("std.array.join: the result is too long"));
+			result += piece;
 		}
 		return result;
 	}

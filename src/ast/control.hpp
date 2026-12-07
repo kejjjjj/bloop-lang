@@ -308,7 +308,8 @@ namespace bloop::ast {
 		}
 
 		void EmitByteCode(TBCBuilder& builder) override {
-			assert(builder.m_oLoops.empty() == false);
+			if (builder.m_oLoops.empty())
+				throw exception::ByteCodeError(BLOOPTEXT("continue statement must be in a loop context"), m_oApproximatePosition);
 			builder.m_oLoops.back().m_oContinueStatements.push_back(EmitJump(builder, TOpCode::JMP));
 		}
 	};
@@ -322,7 +323,8 @@ namespace bloop::ast {
 		}
 
 		void EmitByteCode(TBCBuilder& builder) override {
-			assert(builder.m_oLoops.empty() == false);
+			if (builder.m_oLoops.empty())
+				throw exception::ByteCodeError(BLOOPTEXT("break statement must be in a loop context"), m_oApproximatePosition);
 			builder.m_oLoops.back().m_oBreakStatements.push_back(EmitJump(builder, TOpCode::JMP));
 		}
 	};

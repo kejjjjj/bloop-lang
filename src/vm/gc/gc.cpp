@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <unordered_set>
 
 using namespace bloop::vm;
@@ -24,6 +25,9 @@ GC::~GC() {
 }
 
 GCHeader* GC::AllocHeader(bloop::BloopSize payloadSize, GCKind kind) {
+
+	if (payloadSize > std::numeric_limits<bloop::BloopSize>::max() - sizeof(GCHeader) - 16u)
+		throw exception::VMError(BLOOPTEXT("out of memory: allocation size overflow"));
 
 	payloadSize = bloop::Align(payloadSize);
 
@@ -84,14 +88,33 @@ GCHeader* GC::AllocOld(bloop::BloopSize payloadSize, GCKind kind) {
 	return h;
 }
 void GC::CheckHeapLimit(bloop::BloopSize extra) {
-	if (!m_uHeapLimit || m_oMajorSpace.AllocatedBytes() + extra <= m_uHeapLimit)
+	if (!m_uHeapLimit)
+		return;
+
+	auto usedBytes = [&]() -> bloop::BloopSize {
+		bloop::BloopSize total = m_oMajorSpace.AllocatedBytes();
+		for (const auto* state : m_oCoroutines) {
+			if (!state)
+				continue;
+			total += sizeof(CoroutineState);
+			total += state->m_oStack.capacity() * sizeof(Value);
+			total += state->m_oFrames.capacity() * sizeof(CallFrame);
+		}
+		return total;
+	};
+
+	auto exceeds = [&](bloop::BloopSize current) -> bool {
+		return extra > m_uHeapLimit || current > m_uHeapLimit - extra;
+	};
+
+	if (!exceeds(usedBytes()))
 		return;
 
 	// maybe it's mostly garbage
 	if (CanCollect())
 		MajorGC();
 
-	if (m_oMajorSpace.AllocatedBytes() + extra > m_uHeapLimit)
+	if (exceeds(usedBytes()))
 		throw exception::VMError(bloop::fmt::format(BLOOPTEXT("out of memory: the script needs more than {} bytes"), m_uHeapLimit));
 }
 void GC::MaybeMajorGC() {

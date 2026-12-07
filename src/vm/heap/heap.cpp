@@ -2,6 +2,7 @@
 #include "vm/heap/dvalue.hpp"
 #include "vm/heap/coroutine.hpp"
 #include "vm/gc/handles.hpp"
+#include "vm/exception.hpp"
 #include "vm/vm.hpp"
 #include "std/native.hpp"
 #include "utils/hash.hpp"
@@ -58,9 +59,18 @@ Object* Heap::ArrayReserve(Object* arr, bloop::BloopInt capacity) {
 	if (capacity <= arr->array.capacity)
 		return arr;
 
+	constexpr bloop::BloopInt MAX_ARRAY_CAPACITY = static_cast<bloop::BloopInt>(1) << 30;
+	if (capacity > MAX_ARRAY_CAPACITY)
+		throw exception::VMError(BLOOPTEXT("array capacity limit exceeded"));
+
 	auto newCapacity = std::max<bloop::BloopInt>(arr->array.capacity * 2, 4);
-	while (newCapacity < capacity)
+	while (newCapacity < capacity) {
+		if (newCapacity > MAX_ARRAY_CAPACITY / 2) {
+			newCapacity = capacity;
+			break;
+		}
 		newCapacity *= 2;
+	}
 
 	RootScope scope(*m_pGC);
 	const auto rarr = scope.Keep(arr);
@@ -132,13 +142,17 @@ Object* Heap::AllocHandle(const bloop::BloopString* type, bloop::BloopUInt64 id)
 	return Allocate<Object>(type, id);
 }
 Object* Heap::AllocCoroutine(const Value& callee) {
+	// root callee across AllocOld in case a GC cycle moves a young closure out of the nursery
+	RootScope scope(*m_pGC);
+	const auto rcallee = scope.Keep(callee);
+
 	// the object first: the allocation may collect, and a state without an owner must not be in the registry yet
 	auto* h = m_pGC->AllocOld(sizeof(Object), GCKind::object); // (remembers it: the callee may be young)
 	auto* obj = new (h->GetValue<void>()) Object(static_cast<CoroutineState*>(nullptr));
 
 	auto* state = new CoroutineState();
 	state->m_pOwner = obj;
-	state->m_oCallee = callee; // read after the allocation, which may have moved it
+	state->m_oCallee = rcallee.Get();
 	obj->coroutine = state;
 	m_pGC->m_oCoroutines.push_back(state);
 	return obj;

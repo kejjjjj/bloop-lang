@@ -39,9 +39,20 @@ namespace bloop::ast {
 			m_uFunctionId = static_cast<bloop::BloopIndex>(resolver.m_oAllFunctions.size());
 			resolver.m_oAllFunctions.push_back(this);
 
+			if (m_oParams.size() >= bloop::VARIADIC_PARAMETER_COUNT)
+				throw exception::ResolverError(bloop::fmt::format(BLOOPTEXT("function has more than {} parameters"), bloop::VARIADIC_PARAMETER_COUNT - 1u), m_oApproximatePosition);
+
 			resolver.m_oFunctions.push_back({0, this });
 			resolver.BeginScope();
 			m_iScopeDepth = resolver.m_iScopeDepth;
+
+			const auto savedLoopDepth = resolver.m_iLoopDepth;
+			resolver.m_iLoopDepth = 0;
+			struct LoopDepthGuard {
+				decltype(resolver.m_iLoopDepth)& depth;
+				decltype(resolver.m_iLoopDepth) saved;
+				~LoopDepthGuard() { depth = saved; }
+			} loopGuard{ resolver.m_iLoopDepth, savedLoopDepth };
 
 			std::ranges::for_each(m_oParams, [this, &resolver](const bloop::BloopString& param) {
 				if (resolver.ResolveSymbol(param))
@@ -75,7 +86,9 @@ namespace bloop::ast {
 			if(!m_uNextUpValues)
 				m_uNextUpValues = std::make_unique<CaptureT>();
 
-			const auto AddLocal = [&] { 
+			const auto AddLocal = [&] {
+				if (m_uNextUpValues->size() >= bloop::INVALID_SLOT)
+					throw exception::ResolverError(bloop::fmt::format(BLOOPTEXT("function captures more than {} upvalues"), bloop::INVALID_SLOT), m_oApproximatePosition);
 				(*m_uNextUpValues)[symbol] = static_cast<bloop::BloopIndex>(m_uNextUpValues->size());
 				if (symbol->m_bCapturedByValue)
 					m_oCaptures.push_back({ .m_uSlot = symbol->m_uSlot, .m_bIsLocal = false, .m_bIsGlobal = true });
@@ -84,6 +97,8 @@ namespace bloop::ast {
 			};
 
 			const auto AddUpvalue = [&](bloop::BloopIndex slot) {
+				if (m_uNextUpValues->size() >= bloop::INVALID_SLOT)
+					throw exception::ResolverError(bloop::fmt::format(BLOOPTEXT("function captures more than {} upvalues"), bloop::INVALID_SLOT), m_oApproximatePosition);
 				(*m_uNextUpValues)[symbol] = static_cast<bloop::BloopIndex>(m_uNextUpValues->size());
 				m_oCaptures.push_back({ .m_uSlot = slot, .m_bIsLocal = false });
 			};

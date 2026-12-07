@@ -6,6 +6,7 @@
 #include <cassert>
 #include <array>
 #include <cmath>
+#include <limits>
 
 using namespace bloop::vm;
 
@@ -167,8 +168,10 @@ Value Value::operator%(Value v) {
             throw exception::VMError(BLOOPTEXT("division by 0"));
         return u % v.u;
     case VT::t_int:
-        if (v.u == 0)
+        if (v.i == 0)
             throw exception::VMError(BLOOPTEXT("division by 0"));
+        if (i == std::numeric_limits<bloop::BloopInt>::min() && v.i == -1)
+            return bloop::BloopInt{ 0 };
         return i % v.i;
     case VT::t_double:
         return std::fmod(d, v.d);
@@ -305,9 +308,13 @@ Value Value::operator<<(Value v) {
 
     switch (type) {
     case VT::t_uint:
+        if (v.u >= 64u)
+            return bloop::BloopUInt{ 0 };
         return u << v.u;
     case VT::t_int:
-        return i << v.i;
+        if (v.i < 0 || v.i >= 64)
+            throw exception::VMError(BLOOPTEXT("invalid shift count"));
+        return static_cast<bloop::BloopInt>(static_cast<bloop::BloopUInt>(i) << static_cast<bloop::BloopUInt>(v.i));
     default:
         break;
     }
@@ -319,8 +326,12 @@ Value Value::operator>>(Value v) {
 
     switch (type) {
     case VT::t_uint:
+        if (v.u >= 64u)
+            return bloop::BloopUInt{ 0 };
         return u >> v.u;
     case VT::t_int:
+        if (v.i < 0 || v.i >= 64)
+            throw exception::VMError(BLOOPTEXT("invalid shift count"));
         return i >> v.i;
     default:
         break;

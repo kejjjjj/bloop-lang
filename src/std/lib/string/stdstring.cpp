@@ -66,6 +66,13 @@ namespace {
 		return s.View().ends_with(suffix.View());
 	}
 
+	constexpr std::size_t DEFAULT_MAX_STRING_BYTES = 64u * 1024u * 1024u;
+
+	[[nodiscard]] std::size_t MaxStringBytes(const VM& vm) {
+		const auto limit = vm.GetLimits().m_uHeapBytes;
+		return limit ? std::min<std::size_t>(limit, DEFAULT_MAX_STRING_BYTES) : DEFAULT_MAX_STRING_BYTES;
+	}
+
 	// splits at every `separator`. An empty separator splits into single characters
 	Value Split(VM& vm, StringArg s, StringArg separator) {
 
@@ -75,19 +82,22 @@ namespace {
 		const auto sep = separator.View();
 
 		if (sep.empty()) {
+			if (static_cast<bloop::BloopInt>(str.size()) > MAX_ARRAY_LENGTH)
+				Fail(BLOOPTEXT("std.string.split: too many pieces"));
 			for (const auto c : str)
 				pieces.emplace_back(1u, c);
 		} else {
 			std::size_t begin = 0;
 			for (auto pos = str.find(sep); pos != bloop::BloopStringView::npos; pos = str.find(sep, begin)) {
+				if (static_cast<bloop::BloopInt>(pieces.size()) >= MAX_ARRAY_LENGTH)
+					Fail(BLOOPTEXT("std.string.split: too many pieces"));
 				pieces.emplace_back(str.substr(begin, pos - begin));
 				begin = pos + sep.size();
 			}
+			if (static_cast<bloop::BloopInt>(pieces.size()) >= MAX_ARRAY_LENGTH)
+				Fail(BLOOPTEXT("std.string.split: too many pieces"));
 			pieces.emplace_back(str.substr(begin));
 		}
-
-		if (static_cast<bloop::BloopInt>(pieces.size()) > MAX_ARRAY_LENGTH)
-			Fail(BLOOPTEXT("std.string.split: too many pieces"));
 
 		auto& heap = vm.GetHeap();
 		RootScope scope(vm.GetGC());
@@ -102,33 +112,51 @@ namespace {
 	}
 
 	// replaces every occurrence of `from` with `to`
-	bloop::BloopString Replace(StringArg s, StringArg from, StringArg to) {
+	bloop::BloopString Replace(VM& vm, StringArg s, StringArg from, StringArg to) {
 		if (from.Length() == 0)
 			Fail(BLOOPTEXT("std.string.replace: can't replace an empty string"));
 
 		const auto str = s.View();
 		const auto what = from.View();
+		const auto repl = to.View();
+		const auto maxBytes = MaxStringBytes(vm);
 		bloop::BloopString result;
 
 		std::size_t begin = 0;
 		for (auto pos = str.find(what); pos != bloop::BloopStringView::npos; pos = str.find(what, begin)) {
-			result += str.substr(begin, pos - begin);
-			result += to.View();
+			const auto segLen = pos - begin;
+			if (segLen > maxBytes - result.size() || repl.size() > maxBytes - result.size() - segLen)
+				Fail(BLOOPTEXT("std.string.replace: the result is too long"));
+			result += str.substr(begin, segLen);
+			result += repl;
 			begin = pos + what.size();
 		}
+		const auto tailLen = str.size() - begin;
+		if (tailLen > maxBytes - result.size())
+			Fail(BLOOPTEXT("std.string.replace: the result is too long"));
 		result += str.substr(begin);
 		return result;
 	}
 
-	bloop::BloopString Clone(StringArg s, bloop::BloopInt count) {
+	bloop::BloopString Clone(VM& vm, StringArg s, bloop::BloopInt count) {
 		if (count < 0)
 			Fail(bloop::fmt::format(BLOOPTEXT("std.string.clone: can't repeat {} times"), count));
-		if (s.Length() && count > std::numeric_limits<bloop::BloopInt>::max() / s.Length())
-			Fail(BLOOPTEXT("std.string.clone: the result is too long"));
+		if (s.Length() == 0 || count == 0)
+			return {};
+
+		const auto maxBytes = MaxStringBytes(vm);
+		const auto len = static_cast<std::size_t>(s.Length());
+		const auto ucount = static_cast<std::size_t>(count);
+		if (ucount > DEFAULT_MAX_STRING_BYTES / len)
+			Fail(BLOOPTEXT("out of memory: std.string.clone: the result is too long"));
+
+		const auto totalBytes = len * ucount;
+		if (totalBytes > maxBytes)
+			Fail(BLOOPTEXT("out of memory: std.string.clone: the result is too long"));
 
 		bloop::BloopString result;
-		result.reserve(static_cast<std::size_t>(s.Length() * count));
-		for (bloop::BloopInt i = 0; i < count; i++)
+		result.reserve(totalBytes);
+		for (std::size_t i = 0; i < ucount; i++)
 			result += s.View();
 		return result;
 	}

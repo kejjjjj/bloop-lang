@@ -3,6 +3,9 @@ name: tests
 on:
   push:
 
+permissions:
+  contents: read
+
 # a newer push to the same branch cancels the runs that are still going
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -42,6 +45,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # Visual Studio is a multi-config generator: it ignores CMAKE_BUILD_TYPE and uses --config / -C instead.
       # The other generators use CMAKE_BUILD_TYPE. Passing both works everywhere.
@@ -63,6 +68,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Configure
         run: >

@@ -1,4 +1,5 @@
 #include "parser/operand/constant.hpp"
+#include "parser/exception.hpp"
 #include "lexer/token.hpp"
 #include "ast/ast.hpp"
 
@@ -66,7 +67,7 @@ std::size_t CConstantOperand::GetSize() const noexcept {
 		return 0u;
 	}
 }
-bloop::BloopString CConstantOperand::ToData() const noexcept {
+bloop::BloopString CConstantOperand::ToData() const {
 
 	if (GetType() == EValueType::t_string)
 		return m_pToken->Source();
@@ -80,14 +81,24 @@ bloop::BloopString CConstantOperand::ToData() const noexcept {
 		return BLOOPTEXT("");
 	case EValueType::t_boolean:
 		return BloopString(1, m_pToken->Type() == ETokenType::tt_true ? BloopChar('\x01') : BloopChar('\x00'));
-	case EValueType::t_int:
+	case EValueType::t_int: {
+		BloopInt ivalue{};
+		const auto [ptr, ec] = std::from_chars(string.c_str(), string.c_str() + string.size(), ivalue);
+		if (ec != std::errc{} || ptr != string.c_str() + string.size())
+			throw exception::ParserError(BLOOPTEXT("integer constant is out of range"), m_pToken->GetCodePosition());
 		result = BloopString(sizeof(BloopInt), 0);
-		std::from_chars(string.c_str(), string.c_str() + string.size(), reinterpret_cast<BloopInt&>(*result.data()));
+		std::memcpy(result.data(), &ivalue, sizeof(BloopInt));
 		break;
-	case EValueType::t_uint:
+	}
+	case EValueType::t_uint: {
+		BloopUInt uvalue{};
+		const auto [ptr, ec] = std::from_chars(string.c_str(), string.c_str() + string.size(), uvalue);
+		if (ec != std::errc{} || ptr != string.c_str() + string.size())
+			throw exception::ParserError(BLOOPTEXT("unsigned integer constant is out of range"), m_pToken->GetCodePosition());
 		result = BloopString(sizeof(BloopUInt), 0);
-		std::from_chars(string.c_str(), string.c_str() + string.size(), reinterpret_cast<BloopUInt&>(*result.data()));
+		std::memcpy(result.data(), &uvalue, sizeof(BloopUInt));
 		break;
+	}
 	case EValueType::t_double:
 		result = BloopString(sizeof(BloopDouble), 0);
 		dvalue = std::strtod(string.c_str(), nullptr);

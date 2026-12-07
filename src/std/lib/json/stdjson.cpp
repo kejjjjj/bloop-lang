@@ -58,9 +58,14 @@ namespace {
 
 	class CJsonWriter {
 	public:
-		explicit CJsonWriter(bloop::BloopInt indent) : m_iIndent(indent) {}
+		explicit CJsonWriter(bloop::BloopInt indent, std::size_t maxBytes)
+			: m_iIndent(indent), m_uMaxBytes(maxBytes) {}
 
 		void Write(const Value& value) {
+			constexpr std::size_t MAX_VISITED_NODES = 65536u;
+			if (++m_uVisited > MAX_VISITED_NODES || m_sOut.size() > m_uMaxBytes)
+				Fail(BLOOPTEXT("std.json.stringify: output exceeds maximum allowed size"));
+
 			switch (value.type) {
 			case Value::Type::t_undefined:
 				m_sOut += "null";
@@ -183,15 +188,21 @@ namespace {
 
 		std::string m_sOut;
 		bloop::BloopInt m_iIndent{};
+		std::size_t m_uMaxBytes{};
+		std::size_t m_uVisited{};
 		std::vector<const Object*> m_oPath; // the arrays and objects that are being written
 	};
 
 	// json text of a value. indent > 0 puts every element on its own line, indented by that many spaces per level
-	bloop::BloopString Stringify(Value value, std::optional<bloop::BloopInt> indent) {
+	bloop::BloopString Stringify(VM& vm, Value value, std::optional<bloop::BloopInt> indent) {
 		if (indent && (*indent < 0 || *indent > 16))
 			Fail(BLOOPTEXT("std.json.stringify: the indent must be between 0 and 16"));
 
-		CJsonWriter writer(indent.value_or(0));
+		constexpr std::size_t DEFAULT_MAX_JSON_BYTES = 64u * 1024u * 1024u;
+		const auto limit = vm.GetLimits().m_uHeapBytes;
+		const auto maxBytes = limit ? std::min<std::size_t>(limit, DEFAULT_MAX_JSON_BYTES) : DEFAULT_MAX_JSON_BYTES;
+
+		CJsonWriter writer(indent.value_or(0), maxBytes);
 		writer.Write(value);
 		return std::move(writer.Result());
 	}
@@ -306,6 +317,8 @@ namespace {
 			}
 
 			while (true) {
+				if (static_cast<bloop::BloopInt>(node.keys.size()) >= MAX_ARRAY_LENGTH)
+					return false;
 				SkipWhiteSpace();
 				if (Peek() != '"')
 					return false;

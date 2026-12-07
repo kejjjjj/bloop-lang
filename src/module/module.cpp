@@ -41,10 +41,23 @@ namespace {
 				return nullptr;
 			source = std::move(*contents);
 		} else {
+			std::error_code ec;
+			if (!fs::is_regular_file(path, ec))
+				return nullptr;
+			constexpr std::uintmax_t MAX_MODULE_FILE_BYTES = 16u * 1024u * 1024u;
+			const auto fileSize = fs::file_size(path, ec);
+			if (ec || fileSize > MAX_MODULE_FILE_BYTES)
+				return nullptr;
+
 			std::ifstream file(path, std::ios::binary);
 			if (!file)
 				return nullptr;
-			source = bloop::BloopString(std::istreambuf_iterator<bloop::BloopChar>(file), std::istreambuf_iterator<bloop::BloopChar>());
+			source.resize(static_cast<std::size_t>(fileSize));
+			if (fileSize > 0u)
+				file.read(source.data(), static_cast<std::streamsize>(fileSize));
+			if (file.bad())
+				return nullptr;
+			source.resize(static_cast<std::size_t>(file.gcount()));
 		}
 
 		// the utf-8 byte order mark that some editors add

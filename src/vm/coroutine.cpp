@@ -188,6 +188,7 @@ void VM::SuspendCoroutine(CoroutineState& state, bloop::BloopSize stackBase, blo
 
 	// the coroutine is old, and it holds the values now (no allocation since they left the stack)
 	m_oGC.WriteBarrierAll(state.m_pOwner);
+	m_oGC.CheckHeapLimit(0u);
 }
 
 void VM::RestoreCoroutine(CoroutineState& state, bloop::BloopSize stackBase) {

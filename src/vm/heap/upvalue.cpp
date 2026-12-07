@@ -2,6 +2,7 @@
 #include "vm/value.hpp"
 #include "vm/heap/dvalue.hpp"
 
+#include <cmath>
 #include <new>
 #include <cstdio>
 #include <cstdlib>
@@ -101,7 +102,7 @@ void GC::CloseUpValues(Value* lastSlot)
         WriteBarrier(uv, uv->closed);
 
         assert(uv->IsClosed() && "Close did not set location to &closed");
-        assert(uv->closed.IsEqual(old_value) && "Closed value was corrupted during assignment");
+        assert((uv->closed.IsEqual(old_value) || (old_value.type == Value::Type::t_double && std::isnan(old_value.d))) && "Closed value was corrupted during assignment");
 
         prev = uv;
         uv = uv->next;
