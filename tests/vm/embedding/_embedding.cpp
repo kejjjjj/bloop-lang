@@ -910,3 +910,50 @@ TEST_CASE("embedding | handles as object keys") {
 	REQUIRE(whole.m_oValue.IsObject());
 	REQUIRE(whole.m_oValue.AsObject()[0].first == "door#7");
 }
+
+TEST_CASE("embedding | large arrays and DAG limits") {
+	auto script = Start(R"(
+		export fn big_numbers() {
+			const a = std.array.create(70000);
+			for (let i = 0; i < 70000; i++) a[i] = i;
+			return a;
+		}
+		export fn big_json() {
+			return std.length(std.json.stringify(big_numbers()));
+		}
+		export fn big_strings() {
+			const a = std.array.create(70000);
+			for (let i = 0; i < 70000; i++) a[i] = "x";
+			return std.length(std.string.from(a));
+		}
+		export fn dag() {
+			let a = [1, 2];
+			for (let i = 0; i < 28; i++) a = [a, a];
+			return a;
+		}
+		export fn dag_json() { return std.json.stringify(dag()); }
+		export fn dag_str()  { return std.string.from(dag()); }
+	)");
+
+	// ordinary 70,000-element arrays succeed everywhere
+	const auto jsonRes = script.Call("big_json");
+	REQUIRE(jsonRes.Ok());
+	REQUIRE(jsonRes.m_oValue.AsInt() > 350000);
+
+	const auto strRes = script.Call("big_strings");
+	REQUIRE(strRes.Ok());
+	REQUIRE(strRes.m_oValue.AsInt() > 200000);
+
+	const auto hostRes = script.Call("big_numbers");
+	REQUIRE(hostRes.Ok());
+	REQUIRE(hostRes.m_oValue.IsArray());
+	REQUIRE(hostRes.m_oValue.AsArray().size() == 70000u);
+	REQUIRE(hostRes.m_oValue.AsArray().back() == HostValue(69999));
+
+	// exponential DAG bombs still fail cleanly with an error (never silent truncation)
+	REQUIRE(script.Call("dag_json").m_eStatus == Result::Status::runtime_error);
+	REQUIRE(script.Call("dag_str").m_eStatus == Result::Status::runtime_error);
+	const auto dagHost = script.Call("dag");
+	REQUIRE(dagHost.m_eStatus == Result::Status::runtime_error);
+	REQUIRE(dagHost.m_sError.find("too large") != std::string::npos);
+}

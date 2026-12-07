@@ -95,77 +95,110 @@ bloop::BloopString Object::TypeToString() const {
 
 bloop::BloopString Object::ValueToString(bloop::BloopUInt objectIndent) const {
 	std::unordered_set<const Object*> seen;
-	bloop::BloopSize visited = 0u;
-	return ValueToStringInternal(seen, objectIndent, 0u, visited);
+	bloop::BloopString out;
+	ValueToStringInternal(seen, out, objectIndent, 0u);
+	return out;
 }
-bloop::BloopString Object::ValueToStringInternal(std::unordered_set<const Object*>& seen, bloop::BloopUInt depth, bloop::BloopUInt nestLevel, bloop::BloopSize& visited) const {
+void Object::ValueToStringInternal(std::unordered_set<const Object*>& seen, bloop::BloopString& out, bloop::BloopUInt depth, bloop::BloopUInt nestLevel) const {
 	constexpr bloop::BloopUInt MAX_NEST_DEPTH = 64u;
-	constexpr bloop::BloopSize MAX_VISITED_NODES = 65536u;
+	constexpr bloop::BloopSize MAX_TO_STRING_BYTES = 64u * 1024u * 1024u;
 
-	if (++visited > MAX_VISITED_NODES)
-		throw exception::VMError(BLOOPTEXT("string conversion exceeded maximum size"));
+	const auto CheckSize = [&](bloop::BloopSize extra = 0u) {
+		if (extra > MAX_TO_STRING_BYTES || out.size() > MAX_TO_STRING_BYTES - extra)
+			throw exception::VMError(BLOOPTEXT("string conversion exceeded maximum size"));
+	};
+
+	CheckSize();
 
 	switch (type) {
-	case VT::ot_string:
-		return bloop::BloopString(string.data, static_cast<std::size_t>(string.len));
+	case VT::ot_string: {
+		const auto len = static_cast<std::size_t>(string.len);
+		CheckSize(len);
+		out.append(string.data, len);
+		return;
+	}
 	case Type::ot_array: {
 
-		if (seen.contains(this) || nestLevel >= MAX_NEST_DEPTH)
-			return BLOOPTEXT("...");
+		if (seen.contains(this) || nestLevel >= MAX_NEST_DEPTH) {
+			out += BLOOPTEXT("...");
+			return;
+		}
 
-		bloop::BloopOStringStream ss;
+		out += BLOOPTEXT("[ ");
 		seen.insert(this);
 		for (const auto i : std::views::iota(0, array.count)) {
 			if (i)
-				ss << bloop::BloopString(", ");
+				out += BLOOPTEXT(", ");
 
-			if (array.values[i].type != Value::Type::t_object)
-				ss << array.values[i].ValueToString();
-			else
-				ss << array.values[i].obj->ValueToStringInternal(seen, 0u, nestLevel + 1u, visited);
+			if (array.values[i].type != Value::Type::t_object) {
+				const auto s = array.values[i].ValueToString();
+				CheckSize(s.size());
+				out += s;
+			} else {
+				array.values[i].obj->ValueToStringInternal(seen, out, 0u, nestLevel + 1u);
+			}
+			CheckSize();
 		}
 		seen.erase(this);
-
-		return BLOOPTEXT("[ ") + ss.str() + BLOOPTEXT(" ]");
+		out += BLOOPTEXT(" ]");
+		return;
 	} case VT::ot_object: {
 
-		if (seen.contains(this) || nestLevel >= MAX_NEST_DEPTH)
-			return BLOOPTEXT("...");
+		if (seen.contains(this) || nestLevel >= MAX_NEST_DEPTH) {
+			out += BLOOPTEXT("...");
+			return;
+		}
 
 		auto oldIndent = bloop::BloopString(static_cast<std::size_t>(depth), BLOOPTEXT(' '));
 		auto newIndent = bloop::BloopString(static_cast<std::size_t>(depth + 2u), BLOOPTEXT(' '));
 
-		bloop::BloopOStringStream ss;
-
+		out += BLOOPTEXT("{\n");
 		seen.insert(this);
 		for (bloop::BloopUInt count{}; const auto i : ObjectSlotsInOrder()) {
 
 			if (count)
-				ss << BLOOPTEXT(",\n");
+				out += BLOOPTEXT(",\n");
 
 			const auto key = object.entries[i].key.ValueToString(depth + 2u);
+			CheckSize(newIndent.size() + key.size() + 4u);
+			out += newIndent;
+			out += '"';
+			out += key;
+			out += BLOOPTEXT("\": ");
 
-			const auto value = object.entries[i].value.type != Value::Type::t_object ?
-				object.entries[i].value.ValueToString(depth + 1u) :
-				object.entries[i].value.obj->ValueToStringInternal(seen, depth + 2u, nestLevel + 1u, visited);
+			if (object.entries[i].value.type != Value::Type::t_object) {
+				const auto val = object.entries[i].value.ValueToString(depth + 1u);
+				CheckSize(val.size());
+				out += val;
+			} else {
+				object.entries[i].value.obj->ValueToStringInternal(seen, out, depth + 2u, nestLevel + 1u);
+			}
 
-			ss << bloop::fmt::format(BLOOPTEXT("{}\"{}\": {}"), newIndent, key, value);
-
+			CheckSize();
 			count++;
 		}
 		seen.erase(this);
 
-		return bloop::fmt::format(BLOOPTEXT("{\n{}\n{}}"), ss.str(), oldIndent);
-	} 
+		out += '\n';
+		out += oldIndent;
+		out += '}';
+		return;
+	}
 	case VT::ot_function:
 	case VT::ot_nativefunction:
-		return BLOOPTEXT("function");
+		out += BLOOPTEXT("function");
+		return;
 	case VT::ot_closure:
-		return BLOOPTEXT("closure");
+		out += BLOOPTEXT("closure");
+		return;
 	case VT::ot_coroutine:
-		return BLOOPTEXT("coroutine");
+		out += BLOOPTEXT("coroutine");
+		return;
 	case VT::ot_handle:
-		return *handle.type + BLOOPTEXT("#") + std::to_string(handle.id);
+		out += *handle.type;
+		out += BLOOPTEXT("#");
+		out += std::to_string(handle.id);
+		return;
 	}
 	throw exception::VMError(bloop::fmt::format(BLOOPTEXT("value of type \"{}\" is not convertible to a string"), TypeToString()));
 
