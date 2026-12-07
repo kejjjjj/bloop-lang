@@ -62,8 +62,7 @@ namespace {
 			: m_iIndent(indent), m_uMaxBytes(maxBytes) {}
 
 		void Write(const Value& value) {
-			constexpr std::size_t MAX_VISITED_NODES = 65536u;
-			if (++m_uVisited > MAX_VISITED_NODES || m_sOut.size() > m_uMaxBytes)
+			if (m_sOut.size() > m_uMaxBytes)
 				Fail(BLOOPTEXT("std.json.stringify: output exceeds maximum allowed size"));
 
 			switch (value.type) {
@@ -161,6 +160,9 @@ namespace {
 		}
 
 		void WriteString(std::string_view str) {
+			if (str.size() > m_uMaxBytes || m_sOut.size() > m_uMaxBytes - str.size())
+				Fail(BLOOPTEXT("std.json.stringify: output exceeds maximum allowed size"));
+
 			constexpr char hex[] = "0123456789abcdef";
 
 			m_sOut += '"';
@@ -189,7 +191,6 @@ namespace {
 		std::string m_sOut;
 		bloop::BloopInt m_iIndent{};
 		std::size_t m_uMaxBytes{};
-		std::size_t m_uVisited{};
 		std::vector<const Object*> m_oPath; // the arrays and objects that are being written
 	};
 

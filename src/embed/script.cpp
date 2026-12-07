@@ -131,11 +131,16 @@ std::string HostValue::ToString() const {
 
 namespace {
 	constexpr std::size_t MAX_CONVERSION_DEPTH = 512u;
-	constexpr std::size_t MAX_CONVERSION_NODES = 65536u;
+	constexpr std::size_t MAX_CONVERSION_BYTES = 64u * 1024u * 1024u;
 
-	HostValue ToHost(const Value& value, std::vector<const Object*>& path, std::size_t& visited) {
-		if (++visited > MAX_CONVERSION_NODES)
-			return HostValue(HostValue::Opaque{ BLOOPTEXT("limit") });
+	void AccountBytes(std::size_t& used, std::size_t extra) {
+		if (extra > MAX_CONVERSION_BYTES || used > MAX_CONVERSION_BYTES - extra)
+			throw std::runtime_error("value is too large to convert to a host value");
+		used += extra;
+	}
+
+	HostValue ToHost(const Value& value, std::vector<const Object*>& path, std::size_t& usedBytes) {
+		AccountBytes(usedBytes, sizeof(HostValue));
 
 		switch (value.type) {
 		case Value::Type::t_undefined: return {};
@@ -147,8 +152,11 @@ namespace {
 		}
 
 		const auto* obj = value.obj;
-		if (obj->IsString())
-			return HostValue(std::string(obj->string.data, static_cast<std::size_t>(obj->string.len)));
+		if (obj->IsString()) {
+			const auto len = static_cast<std::size_t>(obj->string.len);
+			AccountBytes(usedBytes, len);
+			return HostValue(std::string(obj->string.data, len));
+		}
 
 		if (obj->IsHandle())
 			return HostValue(HostValue::Handle{ *obj->handle.type, obj->handle.id });
@@ -167,15 +175,18 @@ namespace {
 			HostValue::Array array;
 			array.reserve(static_cast<std::size_t>(obj->array.count));
 			for (bloop::BloopInt i = 0; i < obj->array.count; i++)
-				array.push_back(ToHost(obj->array.values[i], path, visited));
+				array.push_back(ToHost(obj->array.values[i], path, usedBytes));
 			result = HostValue(std::move(array));
 		} else {
 			HostValue::Object object;
 			for (const auto slot : obj->ObjectSlotsInOrder()) {
 				const auto& entry = obj->object.entries[slot];
 				// (a handle as a key: its text, "door#3": the host's objects have string keys)
-				object.emplace_back(entry.key.IsString() ? std::string(entry.key.obj->string.data, static_cast<std::size_t>(entry.key.obj->string.len))
-					: entry.key.ValueToString(), ToHost(entry.value, path, visited));
+				auto key = entry.key.IsString()
+					? std::string(entry.key.obj->string.data, static_cast<std::size_t>(entry.key.obj->string.len))
+					: entry.key.ValueToString();
+				AccountBytes(usedBytes, key.size());
+				object.emplace_back(std::move(key), ToHost(entry.value, path, usedBytes));
 			}
 			result = HostValue(std::move(object));
 		}
@@ -232,8 +243,8 @@ namespace {
 
 HostValue bloop::ToHostValue(const Value& value) {
 	std::vector<const Object*> path;
-	std::size_t visited = 0u;
-	return ToHost(value, path, visited);
+	std::size_t usedBytes = 0u;
+	return ToHost(value, path, usedBytes);
 }
 
 Value bloop::FromHostValue(bloop::vm::VM& vm, const HostValue& value) {
@@ -405,7 +416,11 @@ struct Script::Impl {
 			return result;
 		}
 
-		return Result::Success(ToHostValue(*value));
+		try {
+			return Result::Success(ToHostValue(*value));
+		} catch (const std::exception& ex) {
+			return Result::Failure(Result::Status::runtime_error, ex.what());
+		}
 	}
 
 	// the problem with calling into the script right now, if there is one
@@ -649,7 +664,11 @@ Result Script::Get(std::string_view name) const {
 	if (!value)
 		return Result::Failure(Result::Status::usage_error, bloop::fmt::format(BLOOPTEXT("the script doesn't export \"{}\""), bloop::BloopString(name)));
 
-	return Result::Success(ToHostValue(*value));
+	try {
+		return Result::Success(ToHostValue(*value));
+	} catch (const std::exception& ex) {
+		return Result::Failure(Result::Status::runtime_error, ex.what());
+	}
 }
 
 bool Script::HasFunction(std::string_view name) const {
