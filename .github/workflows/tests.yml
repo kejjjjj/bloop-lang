@@ -3,6 +3,9 @@ name: tests
 on:
   push:
 
+permissions:
+  contents: read
+
 # a newer push to the same branch cancels the runs that are still going
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -41,7 +44,9 @@ jobs:
             cmake-args: -DCMAKE_CXX_COMPILER=clang++
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Visual Studio is a multi-config generator: it ignores CMAKE_BUILD_TYPE and uses --config / -C instead.
       # The other generators use CMAKE_BUILD_TYPE. Passing both works everywhere.
@@ -62,7 +67,9 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure
         run: >

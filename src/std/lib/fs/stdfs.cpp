@@ -5,6 +5,7 @@
 #include "utils/fmt.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <ranges>
 #include <filesystem>
 #include <fstream>
@@ -33,8 +34,28 @@ namespace {
 		return bloop::BloopString(reinterpret_cast<const char*>(str.data()), str.size());
 	}
 
+	[[nodiscard]] bool IsReservedComponent(bloop::BloopStringView part) {
+#ifdef _WIN32
+		if (part.find(':') != bloop::BloopStringView::npos)
+			return true; // NTFS alternate data stream or drive specifier inside a component
+		const auto dot = part.find('.');
+		const auto base = dot == bloop::BloopStringView::npos ? part : part.substr(0, dot);
+		std::string upper(base.size(), '\0');
+		std::transform(base.begin(), base.end(), upper.begin(), [](char c) {
+			return static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+		});
+		if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL")
+			return true;
+		if (upper.size() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")) && upper[3] >= '1' && upper[3] <= '9')
+			return true;
+#else
+		(void)part;
+#endif
+		return false;
+	}
+
 	// the file that a script means: relative to the root if the environment has one, and never outside of it
-	[[nodiscard]] fs::path Resolve(VM& vm, const char* function, StringArg path) {
+	[[nodiscard]] fs::path Resolve(VM& vm, const char* function, StringArg path, bool allowRoot = true) {
 		const auto str = path.View();
 
 		if (str.empty())
@@ -46,11 +67,20 @@ namespace {
 		if (root.empty())
 			return ToPath(str);
 
+		const auto relPath = ToPath(str);
 		const auto normalizedRoot = bloop::filesystem::Normalize(root);
-		auto result = bloop::filesystem::Normalize(normalizedRoot / ToPath(str));
+		auto result = bloop::filesystem::Normalize(normalizedRoot / relPath);
 
-		if (!bloop::filesystem::IsInside(result, normalizedRoot))
+		if (normalizedRoot.empty() || result.empty() || !bloop::filesystem::IsInside(result, normalizedRoot))
 			Fail(bloop::fmt::format(BLOOPTEXT("std.fs.{}: \"{}\" is outside of the directory that scripts can access"), function, bloop::BloopString(str)));
+
+		for (const auto& component : result.lexically_relative(normalizedRoot)) {
+			if (IsReservedComponent(FromPath(component)))
+				Fail(bloop::fmt::format(BLOOPTEXT("std.fs.{}: \"{}\" is not an allowed path"), function, bloop::BloopString(str)));
+		}
+
+		if (!allowRoot && result == normalizedRoot)
+			Fail(bloop::fmt::format(BLOOPTEXT("std.fs.{}: \"{}\" can't target the root directory"), function, bloop::BloopString(str)));
 
 		return result;
 	}
@@ -63,19 +93,32 @@ namespace {
 		if (!fs::is_regular_file(file, ec))
 			return std::nullopt;
 
+		const auto fileSize = fs::file_size(file, ec);
+		if (ec)
+			return std::nullopt;
+
+		const auto heapLimit = vm.GetLimits().m_uHeapBytes;
+		constexpr std::uintmax_t DEFAULT_MAX_FILE_READ = 64u * 1024u * 1024u;
+		const auto maxRead = heapLimit ? std::min<std::uintmax_t>(heapLimit, DEFAULT_MAX_FILE_READ) : DEFAULT_MAX_FILE_READ;
+		if (fileSize > maxRead)
+			Fail(bloop::fmt::format(BLOOPTEXT("std.fs.read: file is too large ({} bytes, limit {})"), fileSize, maxRead));
+
 		std::ifstream stream(file, std::ios::binary);
 		if (!stream)
 			return std::nullopt;
 
-		auto contents = bloop::BloopString(std::istreambuf_iterator<bloop::BloopChar>(stream), std::istreambuf_iterator<bloop::BloopChar>());
+		bloop::BloopString contents(static_cast<std::size_t>(fileSize), '\0');
+		if (fileSize > 0u)
+			stream.read(contents.data(), static_cast<std::streamsize>(fileSize));
 		if (stream.bad())
 			return std::nullopt;
+		contents.resize(static_cast<std::size_t>(stream.gcount()));
 
 		return contents;
 	}
 
 	bloop::BloopBool WriteFile(VM& vm, const char* function, StringArg path, StringArg text, std::ios::openmode mode) {
-		const auto file = Resolve(vm, function, path);
+		const auto file = Resolve(vm, function, path, false);
 
 		std::ofstream stream(file, std::ios::binary | mode);
 		if (!stream)
@@ -122,12 +165,11 @@ namespace {
 		for (const auto end = fs::directory_iterator(); itr != end; itr.increment(ec)) {
 			if (ec)
 				return Value{};
+			if (static_cast<bloop::BloopInt>(names.size()) >= MAX_ARRAY_LENGTH)
+				Fail(BLOOPTEXT("std.fs.list: too many files"));
 			names.push_back(FromPath(itr->path().filename()));
 		}
 		std::ranges::sort(names);
-
-		if (static_cast<bloop::BloopInt>(names.size()) > MAX_ARRAY_LENGTH)
-			Fail(BLOOPTEXT("std.fs.list: too many files"));
 
 		auto& heap = vm.GetHeap();
 		RootScope scope(vm.GetGC());
@@ -152,13 +194,13 @@ namespace {
 	// removes a file or an empty directory (never anything recursively), returns whether something was removed
 	bloop::BloopBool Remove(VM& vm, StringArg path) {
 		std::error_code ec;
-		return fs::remove(Resolve(vm, "remove", path), ec);
+		return fs::remove(Resolve(vm, "remove", path, false), ec);
 	}
 
 	// moves or renames a file or a directory, returns whether it worked
 	bloop::BloopBool Rename(VM& vm, StringArg from, StringArg to) {
-		const auto source = Resolve(vm, "rename", from);
-		const auto destination = Resolve(vm, "rename", to);
+		const auto source = Resolve(vm, "rename", from, false);
+		const auto destination = Resolve(vm, "rename", to, false);
 		std::error_code ec;
 		fs::rename(source, destination, ec);
 		return !ec;

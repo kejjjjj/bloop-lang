@@ -117,6 +117,12 @@ Value VM::Run() {
 	} catch (exception::VMError& ex) {
 		ReportError(ex);
 		Push({});
+	} catch (const std::exception& ex) {
+		ReportError(ex);
+		Push({});
+	} catch (...) {
+		ReportError(exception::VMError(BLOOPTEXT("unknown runtime error")));
+		Push({});
 	}
 
 	return m_oStack.size() ? m_oStack.front() : Value{};
@@ -177,6 +183,10 @@ std::optional<Value> VM::CallFromHost(const Value& callee, std::span<const Value
 		m_oExitCode = exit.m_iCode;
 	} catch (exception::VMError& ex) {
 		ReportError(ex);
+	} catch (const std::exception& ex) {
+		ReportError(ex);
+	} catch (...) {
+		ReportError(exception::VMError(BLOOPTEXT("unknown runtime error")));
 	}
 	return std::nullopt;
 }
@@ -210,6 +220,10 @@ std::optional<Value> VM::ResumeFromHost(Object* coroutine, std::span<const Value
 		m_oExitCode = exit.m_iCode;
 	} catch (exception::VMError& ex) {
 		ReportError(ex);
+	} catch (const std::exception& ex) {
+		ReportError(ex);
+	} catch (...) {
+		ReportError(exception::VMError(BLOOPTEXT("unknown runtime error")));
 	}
 	m_oTransfer = Value{};
 	return std::nullopt;
@@ -237,7 +251,7 @@ bool VM::Execute(bloop::BloopSize stopDepth) {
 		auto* frame = m_pCurrentFrame;
 
 		// falling off the end of a chunk returns undefined
-		if (frame->m_pIp == frame->m_pIpEnd) {
+		if (frame->m_pIp >= frame->m_pIpEnd) {
 			Push(Value{});
 			if (ReturnFromFrame(stopDepth))
 				return false;

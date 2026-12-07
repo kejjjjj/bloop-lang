@@ -110,7 +110,7 @@ std::unique_ptr<bloop::CToken> CLexer::ReadToken()
 	if (*m_oScriptPos == '}' && !m_oTemplateBraces.empty() && m_oTemplateBraces.back() == 0u)
 		return ReadTemplate(false);
 
-	if (IsDigit(*m_oScriptPos) || (*m_oScriptPos == '.' && IsDigit(*(std::next(m_oScriptPos))))) {
+	if (IsDigit(*m_oScriptPos) || (*m_oScriptPos == '.' && std::next(m_oScriptPos) != m_oScriptEnd && IsDigit(*(std::next(m_oScriptPos))))) {
 		if (ReadNumber(token) != bloop::EStatus::success) {
 			return nullptr;
 		}
@@ -147,7 +147,7 @@ bloop::EStatus CLexer::ReadWhiteSpace() noexcept
 
 	auto& [line, column] = m_oParserPosition;
 
-	while (*m_oScriptPos <= ' ') {
+	while (static_cast<unsigned char>(*m_oScriptPos) <= static_cast<unsigned char>(' ')) {
 
 		if (EndOfBuffer())
 			return bloop::EStatus::failure;
@@ -382,6 +382,9 @@ bloop::EStatus CLexer::ReadHex(bloop::CToken& token)
 		hexStr.push_back(*m_oScriptPos++);
 	}
 
+	if (hexStr.empty())
+		throw exception::LexerError(BLOOPTEXT("expected hexadecimal digits after 0x"), m_oParserPosition);
+
 	try {
 		auto intValue = std::stoll(hexStr, nullptr, 16);
 		token.m_sSource = std::to_string(intValue);
@@ -408,7 +411,7 @@ bloop::EStatus CLexer::ReadString(bloop::CToken& token, bloop::BloopChar quote)
 
 	do {
 		if (EndOfBuffer())
-			return bloop::EStatus::failure;
+			throw exception::LexerError(BLOOPTEXT("unterminated string literal"), m_oParserPosition);
 
 		if (*m_oScriptPos == quote)
 			break;
@@ -428,7 +431,7 @@ bloop::EStatus CLexer::ReadString(bloop::CToken& token, bloop::BloopChar quote)
 		m_oScriptPos++;
 
 		if (EndOfBuffer())
-			return bloop::EStatus::failure;
+			throw exception::LexerError(BLOOPTEXT("unterminated string literal"), m_oParserPosition);
 
 	} while (*m_oScriptPos != quote);
 
@@ -619,7 +622,7 @@ bloop::EStatus CLexer::ReadName(bloop::CToken& token) noexcept
 	if (EndOfBuffer())
 		return bloop::EStatus::success;
 
-	while (std::isalnum(*m_oScriptPos) || *m_oScriptPos == '_') {
+	while (std::isalnum(static_cast<unsigned char>(*m_oScriptPos)) || *m_oScriptPos == '_') {
 		token.m_sSource.push_back(*m_oScriptPos++);
 		if (EndOfBuffer())
 			break;

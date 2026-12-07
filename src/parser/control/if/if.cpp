@@ -22,7 +22,7 @@ bloop::EStatus CParserIfStatement::Parse() {
 		Advance(1); //skip }
 
 		if (m_pElse)
-			throw exception::ParserError(BLOOPTEXT("the else block was already declared"), (*Peek(1))->GetCodePosition());
+			throw exception::ParserError(BLOOPTEXT("the else block was already declared"), GetIteratorSafe()->GetCodePosition());
 
 		//else if
 		if (CanPeek(1) && (*Peek(1))->Type() == bloop::ETokenType::tt_if) {

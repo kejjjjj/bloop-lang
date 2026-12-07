@@ -178,5 +178,11 @@ namespace bloop::vm
 				frame.m_pClosure = &frame.m_pCallee->closure;
 			}
 		}
+
+		// root the active coroutine and its resumer chain (coroutines are always old and never move)
+		for (auto* co = vm.m_pCoroutine; co; co = co->coroutine ? co->coroutine->m_pResumer : nullptr) {
+			Object* slot = co;
+			onSlot(slot);
+		}
 	}
 }

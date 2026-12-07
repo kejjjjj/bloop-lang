@@ -19,11 +19,17 @@ CallFrame::CallFrame(Object* closure, bloop::BloopSize stackBase)
 
 const bloop::bc::InstrDebugRef& CallFrame::GetCurrentPosition(VM& vm) const {
 	const auto& data = vm.m_refMetaData.m_oVMData.m_oChunks[m_pChunk->m_uMetadata];
+	if (data.m_oInstructions.empty()) {
+		static const bloop::bc::InstrDebugRef empty{};
+		return empty;
+	}
 
 	auto it = std::upper_bound(data.m_oInstructions.begin(), data.m_oInstructions.end(), static_cast<bloop::BloopUInt>(m_pIp - m_pIpBase),
 		[](bloop::BloopUInt ip, const bc::InstrDebugRef& p) {
 			return ip <= p.m_uByteOffset;
 		});
+	if (it == data.m_oInstructions.begin())
+		return *it;
 	return *(it - 1);
 }
 
@@ -62,7 +68,7 @@ void VM::PushFrame(Object* closureObject) {
 	const auto frameBase = m_oStack.size() - closure->function->m_uParamCount;
 	const auto needed = closure->function->m_uParamCount + closure->function->m_uLocalCount;
 
-	if (m_oStack.size() + static_cast<bloop::BloopUInt>(needed) > BLOOP_MAX_STACK)
+	if (m_oStack.size() + static_cast<bloop::BloopUInt>(needed) >= BLOOP_MAX_STACK)
 		ThrowError(bloop::fmt::format(BLOOPTEXT("exceeded {} stack values"), BLOOP_MAX_STACK));
 
 	if (m_oFrames.size() >= BLOOP_MAX_FRAMES)
@@ -78,6 +84,8 @@ void VM::PopFrame() {
 	m_pCurrentFrame = m_oFrames.empty() ? nullptr : &m_oFrames.back();
 }
 void VM::Push(const Value& v) {
+	if (m_oStack.size() >= BLOOP_MAX_STACK)
+		ThrowError(bloop::fmt::format(BLOOPTEXT("exceeded {} stack values"), BLOOP_MAX_STACK));
 	m_oStack.push_back(v);
 }
 Value VM::Pop() {

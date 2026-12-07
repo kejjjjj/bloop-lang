@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
 		}
 		
 	}
-	catch (std::runtime_error& ex) {
+	catch (const std::exception& ex) {
 		std::cout << ex.what() << '\n';
 		return 1;
 	}

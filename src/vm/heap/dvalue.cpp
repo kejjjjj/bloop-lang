@@ -95,35 +95,41 @@ bloop::BloopString Object::TypeToString() const {
 
 bloop::BloopString Object::ValueToString(bloop::BloopUInt objectIndent) const {
 	std::unordered_set<const Object*> seen;
-	return ValueToStringInternal(seen, objectIndent);
+	bloop::BloopSize visited = 0u;
+	return ValueToStringInternal(seen, objectIndent, 0u, visited);
 }
-bloop::BloopString Object::ValueToStringInternal(std::unordered_set<const Object*>& seen, bloop::BloopUInt depth) const {
+bloop::BloopString Object::ValueToStringInternal(std::unordered_set<const Object*>& seen, bloop::BloopUInt depth, bloop::BloopUInt nestLevel, bloop::BloopSize& visited) const {
+	constexpr bloop::BloopUInt MAX_NEST_DEPTH = 64u;
+	constexpr bloop::BloopSize MAX_VISITED_NODES = 65536u;
+
+	if (++visited > MAX_VISITED_NODES)
+		throw exception::VMError(BLOOPTEXT("string conversion exceeded maximum size"));
+
 	switch (type) {
 	case VT::ot_string:
 		return bloop::BloopString(string.data, static_cast<std::size_t>(string.len));
 	case Type::ot_array: {
 
-		if (seen.contains(this))
+		if (seen.contains(this) || nestLevel >= MAX_NEST_DEPTH)
 			return BLOOPTEXT("...");
 
 		bloop::BloopOStringStream ss;
+		seen.insert(this);
 		for (const auto i : std::views::iota(0, array.count)) {
 			if (i)
 				ss << bloop::BloopString(", ");
 
 			if (array.values[i].type != Value::Type::t_object)
 				ss << array.values[i].ValueToString();
-			else {
-				seen.insert(this);
-				ss << array.values[i].obj->ValueToStringInternal(seen);
-				seen.erase(this);
-			}
+			else
+				ss << array.values[i].obj->ValueToStringInternal(seen, 0u, nestLevel + 1u, visited);
 		}
+		seen.erase(this);
 
 		return BLOOPTEXT("[ ") + ss.str() + BLOOPTEXT(" ]");
 	} case VT::ot_object: {
 
-		if (seen.contains(this))
+		if (seen.contains(this) || nestLevel >= MAX_NEST_DEPTH)
 			return BLOOPTEXT("...");
 
 		auto oldIndent = bloop::BloopString(static_cast<std::size_t>(depth), BLOOPTEXT(' '));
@@ -131,24 +137,23 @@ bloop::BloopString Object::ValueToStringInternal(std::unordered_set<const Object
 
 		bloop::BloopOStringStream ss;
 
+		seen.insert(this);
 		for (bloop::BloopUInt count{}; const auto i : ObjectSlotsInOrder()) {
 
 			if (count)
 				ss << BLOOPTEXT(",\n");
 
-			seen.insert(this);
-
 			const auto key = object.entries[i].key.ValueToString(depth + 2u);
 
 			const auto value = object.entries[i].value.type != Value::Type::t_object ?
 				object.entries[i].value.ValueToString(depth + 1u) :
-				object.entries[i].value.obj->ValueToStringInternal(seen, depth + 2u);
+				object.entries[i].value.obj->ValueToStringInternal(seen, depth + 2u, nestLevel + 1u, visited);
 
 			ss << bloop::fmt::format(BLOOPTEXT("{}\"{}\": {}"), newIndent, key, value);
 
 			count++;
-			seen.erase(this);
 		}
+		seen.erase(this);
 
 		return bloop::fmt::format(BLOOPTEXT("{\n{}\n{}}"), ss.str(), oldIndent);
 	} 

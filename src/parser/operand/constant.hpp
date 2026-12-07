@@ -20,7 +20,7 @@ namespace bloop::parser {
 
 		[[nodiscard]] bloop::EValueType GetType() const noexcept;
 		[[nodiscard]] std::size_t GetSize() const noexcept;
-		[[nodiscard]] bloop::BloopString ToData() const noexcept;
+		[[nodiscard]] bloop::BloopString ToData() const;
 
 		const bloop::CToken* m_pToken{};
 	};

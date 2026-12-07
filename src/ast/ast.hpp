@@ -371,6 +371,9 @@ namespace bloop::ast {
 		}
 
 		void EmitByteCode(TBCBuilder& builder, bool want_value) override {
+			if (m_pInitializers.size() >= bloop::INVALID_SLOT)
+				throw exception::ByteCodeError(bloop::fmt::format(BLOOPTEXT("array literal has more than {} elements"), bloop::INVALID_SLOT - 1u), m_oApproximatePosition);
+
 			for (auto& v : m_pInitializers)
 				v->EmitByteCode(builder, true);
 
@@ -395,6 +398,9 @@ namespace bloop::ast {
 		}
 
 		void EmitByteCode(TBCBuilder& builder, bool want_value) override {
+			if (m_oParts.size() >= bloop::INVALID_SLOT)
+				throw exception::ByteCodeError(bloop::fmt::format(BLOOPTEXT("template literal has more than {} parts"), bloop::INVALID_SLOT - 1u), m_oApproximatePosition);
+
 			for (auto& part : m_oParts)
 				part->EmitByteCode(builder, true);
 
@@ -427,6 +433,9 @@ namespace bloop::ast {
 		}
 
 		void EmitByteCode(TBCBuilder& builder, bool want_value) override {
+			if (m_oKeyValues.size() >= bloop::INVALID_SLOT)
+				throw exception::ByteCodeError(bloop::fmt::format(BLOOPTEXT("object literal has more than {} properties"), bloop::INVALID_SLOT - 1u), m_oApproximatePosition);
+
 			for (const auto& kv : m_oKeyValues) {
 				const auto idx = builder.AddConstant(kv->key);
 				Emit(builder, TOpCode::LOAD_CONST, idx); // key

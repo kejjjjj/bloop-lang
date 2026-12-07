@@ -120,7 +120,7 @@ namespace bloop::vm
 		[[nodiscard]] inline bool IsYoung() const noexcept { return GCHeader::GetHeader(this)->IsYoung(); }
 
 	private:
-		[[nodiscard]] bloop::BloopString ValueToStringInternal(std::unordered_set<const Object*>& seen, bloop::BloopUInt depth=0u) const;
+		[[nodiscard]] bloop::BloopString ValueToStringInternal(std::unordered_set<const Object*>& seen, bloop::BloopUInt depth, bloop::BloopUInt nestLevel, bloop::BloopSize& visited) const;
 
 	};
 
